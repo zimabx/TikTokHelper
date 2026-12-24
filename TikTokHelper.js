@@ -5,7 +5,7 @@
 // @description:zh-CN	为 TikTok 网页端添加紧凑工具，支持视频与图集下载、视频帧截取、媒体详情、评论翻译和批量下载。
 // @namespace		https://github.com/zimabx/TikTokHelper
 // @supportURL		https://github.com/zimabx/TikTokHelper/issues
-// @version			1.2.4
+// @version			1.2.5
 // @author			zimabx
 // @match           https://*.tiktok.com/*
 // @icon            https://www.google.com/s2/favicons?sz=64&domain=tiktok.com
@@ -19,7 +19,7 @@
 // ==/UserScript==
 
 // Changelog
-// Compatible with the new version of the page
+// Compatible with the new version of the page (fix recommend icon flash & optical size)
 
 (function (root) {
     "use strict";
@@ -5686,7 +5686,7 @@
             const id = String(element.id || "");
             const dataE2e = String(element.getAttribute?.("data-e2e") || "");
             const signature = `${id} ${dataE2e} ${className}`;
-            if (/ActionBarContainer/i.test(signature)) return false;
+            if (/ActionBarContainer|anchoring-engagement/i.test(signature)) return false;
             if (tagName === "section" && /media-card|feed-video|video/i.test(signature)) return true;
             return /SectionMediaCardContainer|DivContentFlexLayout|DivContentContainer|DivItemContainer|DivFeedCard/i.test(
                 className,
@@ -6157,6 +6157,7 @@
     }
 
     const RECOMMEND_ACTION_BAR_SELECTOR = [
+        '[data-e2e="anchoring-engagement-vertical"]',
         'section[class*="SectionActionBarContainer"]',
         '[class*="SectionActionBarContainer"]',
         'section[class*="ActionBarContainer"]',
@@ -6177,9 +6178,18 @@
     const CINEMA_CLOSE_BUTTON_SELECTOR =
           'button[data-testid="tux-web-button"][aria-label="Close"]';
 
+    function isAnchoringActionBarHost(element = null) {
+        return element?.getAttribute?.("data-e2e") === "anchoring-engagement-vertical";
+    }
+
     function isActionBarClassName(className = "") {
         const value = String(className || "");
         return /ActionBarContainer/i.test(value) && !/FeedNavigation|NavigationContainer/i.test(value);
+    }
+
+    function isRecognizedActionBarHost(element = null) {
+        if (!element) return false;
+        return isAnchoringActionBarHost(element) || isActionBarClassName(element.className);
     }
 
     function hasVisibleRecommendFeedActionBar(doc = root?.document) {
@@ -6190,7 +6200,7 @@
         return Array.from(
             doc.querySelectorAll(RECOMMEND_ACTION_BAR_SELECTOR),
         ).some((section) => {
-            if (!section || !isActionBarClassName(section.className)) return false;
+            if (!section || !isRecognizedActionBarHost(section)) return false;
             const rect = section.getBoundingClientRect?.();
             if (!rect || rect.width <= 0 || rect.height <= 0) return false;
             if (getVisibleRectRatio(rect, viewportWidth, viewportHeight) < 0.45) return false;
@@ -6341,7 +6351,7 @@
         if (!rect || !viewportWidth || !viewportHeight) return false;
         const edges = getRectEdges(rect);
         if (edges.width < 18 || edges.width > 140) return false;
-        if (edges.height < 120 || edges.height > viewportHeight * 1.25) return false;
+        if (edges.height < 72 || edges.height > viewportHeight * 1.25) return false;
         if (edges.left < viewportWidth * 0.18 || edges.right > viewportWidth + 24) return false;
         if (getVisibleRectRatio(edges, viewportWidth, viewportHeight) < minimumVisibleRatio) return false;
         return true;
@@ -6567,7 +6577,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover
   flex: 0 0 48px;
   width: 48px;
   height: 48px;
-  margin: 0 0 15px;
+  margin: 0 auto 15px;
+  align-self: center;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6705,6 +6716,32 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover
   margin: 0 auto;
   transform: none;
 }
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] {
+  margin: 0 auto;
+}
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher-container,
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher-container,
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded.open .${SCRIPT_PREFIX}-launcher-container,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher-container,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher-container,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"].open .${SCRIPT_PREFIX}-launcher-container {
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher {
+  color: var(--${SCRIPT_PREFIX}-launcher-color, rgba(255, 255, 255, 0.9)) !important;
+  transition: color 150ms ease;
+}
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher,
+[data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded.open .${SCRIPT_PREFIX}-launcher,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher,
+.${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"].open .${SCRIPT_PREFIX}-launcher {
+  color: var(--${SCRIPT_PREFIX}-launcher-hover-color, rgba(255, 255, 255, 0.75)) !important;
+}
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-shell,
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-icon-wrapper,
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-container,
@@ -6717,14 +6754,25 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover
   justify-content: center !important;
 }
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-container {
-  border-radius: var(--tux-v2-radius-control-capsule, 9999px);
-  color: var(--tux-v2-color-ui-text-1);
-  background: var(--tux-v2-color-ui-shape-neutral-4);
+  border-radius: var(--${SCRIPT_PREFIX}-launcher-radius, var(--tux-v2-radius-control-capsule, 9999px));
+  color: var(--${SCRIPT_PREFIX}-launcher-color, var(--tux-v2-color-ui-text-1));
+  background: var(--${SCRIPT_PREFIX}-launcher-bg, var(--tux-v2-color-ui-shape-neutral-4));
+  backdrop-filter: var(--${SCRIPT_PREFIX}-launcher-backdrop, none);
 }
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher-container,
 .${SCRIPT_PREFIX}-panel.floating.open .${SCRIPT_PREFIX}-launcher-container {
-  color: var(--tux-v2-color-ui-text-1);
-  background: var(--tux-v2-color-ui-shape-neutral-3);
+  color: var(--${SCRIPT_PREFIX}-launcher-color, var(--tux-v2-color-ui-text-1));
+  background: var(--${SCRIPT_PREFIX}-launcher-hover-bg, var(--tux-v2-color-ui-shape-neutral-3));
+}
+.${SCRIPT_PREFIX}-panel.floating[data-visual-style="profile-dialog"] .${SCRIPT_PREFIX}-launcher-container {
+  border-radius: var(--${SCRIPT_PREFIX}-launcher-radius, 100px);
+  color: var(--${SCRIPT_PREFIX}-launcher-color, rgb(255, 255, 255));
+  background: var(--${SCRIPT_PREFIX}-launcher-bg, rgba(84, 84, 84, 0.5));
+}
+.${SCRIPT_PREFIX}-panel.floating[data-visual-style="profile-dialog"] .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher-container,
+.${SCRIPT_PREFIX}-panel.floating[data-visual-style="profile-dialog"].open .${SCRIPT_PREFIX}-launcher-container {
+  color: var(--${SCRIPT_PREFIX}-launcher-color, rgb(255, 255, 255));
+  background: var(--${SCRIPT_PREFIX}-launcher-hover-bg, rgba(37, 37, 37, 0.6));
 }
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher {
   cursor: pointer;
@@ -6732,6 +6780,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover
   padding: 0;
   border-radius: 0;
   background: transparent;
+  color: inherit;
   line-height: 0 !important;
 }
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher svg {
@@ -8155,15 +8204,77 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             return isUsableActionBarRect(rect, viewportWidth, viewportHeight);
         }
 
+        resolveActionBarMountHost(element) {
+            if (!element) return null;
+            if (isAnchoringActionBarHost(element)) {
+                const style = getComputedStyleSafe(this.app.window, element);
+                const isHorizontalFlex =
+                    String(style?.display || "").includes("flex") &&
+                    String(style?.flexDirection || "").startsWith("row");
+                if (isHorizontalFlex) {
+                    const verticalChild = Array.from(element.children || []).find((child) => {
+                        if (this.app.isOwnUiElement?.(child)) return false;
+                        return (
+                            (child.querySelectorAll?.(RECOMMEND_ACTION_METRIC_SELECTOR)?.length || 0) >= 2
+                        );
+                    });
+                    if (verticalChild) return verticalChild;
+                }
+            }
+            return element;
+        }
+
+        hasActionBarControls(element) {
+            const metrics = Array.from(
+                element?.querySelectorAll?.(RECOMMEND_ACTION_METRIC_SELECTOR) || [],
+            ).filter((node) => !this.app.isOwnUiElement?.(node));
+            if (metrics.length >= 2) return true;
+
+            const buttons = Array.from(
+                element?.querySelectorAll?.("button,[role='button'],a") || [],
+            ).filter((button) => !this.app.isOwnUiElement?.(button));
+            return buttons.length >= 2;
+        }
+
+        getMetricFallbackCandidates() {
+            const icons = Array.from(
+                this.app.document.querySelectorAll(RECOMMEND_ACTION_METRIC_SELECTOR),
+            ).filter((node) => !this.app.isOwnUiElement?.(node));
+            const seen = new Set();
+            const hosts = [];
+            for (const icon of icons) {
+                let cur = icon.parentElement;
+                for (let depth = 0; cur && cur !== this.app.document.body && depth < 8; depth += 1) {
+                    if (cur.querySelector?.("video")) break;
+                    const metricCount = cur.querySelectorAll?.(RECOMMEND_ACTION_METRIC_SELECTOR)?.length || 0;
+                    const rect = this.getElementRect(cur);
+                    if (metricCount >= 2 && rect && rect.width >= 18 && rect.width <= 140 && rect.height >= 72) {
+                        const target = this.resolveActionBarMountHost(cur);
+                        if (target && !seen.has(target)) {
+                            seen.add(target);
+                            const targetRect = this.getElementRect(target);
+                            if (targetRect) hosts.push(targetRect);
+                        }
+                        break;
+                    }
+                    cur = cur.parentElement;
+                }
+            }
+            return hosts;
+        }
+
         findActionBarHost() {
             const viewportWidth = this.app.window.innerWidth || 0;
             const viewportHeight = this.app.window.innerHeight || 0;
             const referenceMediaRect = this.getElementRect(this.app.extractor?.getVisibleMediaElement?.());
             const scoreHostRect = (rect) => {
                 const className = String(rect.element.className || "");
+                const isPreferredHost =
+                    className.includes("SectionActionBarContainer") ||
+                    Boolean(rect.element.closest?.('[data-e2e="anchoring-engagement-vertical"]'));
                 let score =
                     scoreActionBarRect(rect, viewportWidth, viewportHeight) +
-                    (className.includes("SectionActionBarContainer") ? 12 : 0);
+                    (isPreferredHost ? 12 : 0);
                 if (referenceMediaRect) {
                     const overlap =
                           Math.max(
@@ -8193,18 +8304,21 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         }
 
         getActionBarCandidates() {
-            return Array.from(this.app.document.querySelectorAll(RECOMMEND_ACTION_BAR_SELECTOR))
+            const seen = new Set();
+            const direct = Array.from(this.app.document.querySelectorAll(RECOMMEND_ACTION_BAR_SELECTOR))
             .filter((element) => !this.app.isOwnUiElement?.(element))
-            .filter((element) => isActionBarClassName(element.className))
+            .filter((element) => isRecognizedActionBarHost(element))
+            .map((element) => this.resolveActionBarMountHost(element))
+            .filter((element) => {
+                if (!element || seen.has(element)) return false;
+                seen.add(element);
+                return this.hasActionBarControls(element);
+            })
             .map((element) => this.getElementRect(element))
-            .filter((rect) => {
-                if (!rect) return false;
-                const buttons = Array.from(rect.element.querySelectorAll?.("button,[role='button'],a") || [])
-                .filter((button) => !this.app.isOwnUiElement?.(button));
-                return buttons.length >= 2;
-            });
-        }
+            .filter(Boolean);
 
+            return direct.length ? direct : this.getMetricFallbackCandidates();
+        }
 
         getNativeActionChildren(host) {
             return Array.from(host?.children || []).filter((child) => !this.app.isOwnUiElement?.(child));
@@ -9761,10 +9875,9 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             launcher.type = "button";
             launcher.setAttribute("aria-label", this.t("menu"));
             launcher.innerHTML = `
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none">
-          <path d="M12 3v12" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"></path>
-          <path d="M7 11l5 5 5-5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"></path>
-          <path d="M5 20h14" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"></path>
+        <svg viewBox="0 0 48 48" aria-hidden="true" fill="currentColor">
+          <path fill="currentColor" d="M24 1.5c2.65 0 4.8 2.15 4.8 4.8v13.9h7.0c2.3 0 3.5 2.85 1.85 4.5L26.1 34.8c-1.15 1.1-3.05 1.1-4.2 0L10.35 24.7c-1.65-1.65-.45-4.5 1.85-4.5h7.0V6.3c0-2.65 2.15-4.8 4.8-4.8Z"></path>
+          <rect fill="currentColor" x="5.2" y="39.8" width="37.6" height="6.4" rx="3.2"></rect>
         </svg>
       `;
             launcher.addEventListener("click", (event) => {
@@ -10585,7 +10698,12 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
 
         getEmbeddedNativeButtonSample(host) {
             const nativeChildren = this.actionBarLocator.getNativeActionChildren(host);
-            const sampleChildren = [
+            const metricActions = Array.from(
+                host?.querySelectorAll?.(RECOMMEND_ACTION_METRIC_SELECTOR) || [],
+            ).filter((node) => !this.isOwnUiElement(node));
+            const sampleChildren = metricActions.length
+            ? metricActions
+            : [
                 ...nativeChildren.filter((child) => !isAvatarActionChild(child)),
                 ...nativeChildren,
             ];
@@ -10654,20 +10772,83 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             return best;
         }
 
+        isMinimalActionBarHost(host) {
+            if (!host) return false;
+            if (host.closest?.('[data-e2e="anchoring-engagement-vertical"]')) return true;
+            const tuxIconContainer = host.querySelector?.('[data-testid="tux-web-icon-button-container"]');
+            if (!tuxIconContainer) return false;
+            const bg = String(getComputedStyleSafe(this.window, tuxIconContainer)?.backgroundColor || "").trim();
+            return !bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)";
+        }
+
+        clearPanelVisualStyleVars(panel = this.panel) {
+            if (!panel) return;
+            delete panel.dataset.visualStyle;
+            for (const prop of [
+                `--${SCRIPT_PREFIX}-launcher-bg`,
+                `--${SCRIPT_PREFIX}-launcher-hover-bg`,
+                `--${SCRIPT_PREFIX}-launcher-color`,
+                `--${SCRIPT_PREFIX}-launcher-hover-color`,
+                `--${SCRIPT_PREFIX}-launcher-radius`,
+                `--${SCRIPT_PREFIX}-launcher-backdrop`,
+            ]) {
+                panel.style.removeProperty(prop);
+            }
+        }
+
         syncEmbeddedButtonMetrics(host, panel = this.panel) {
             if (!panel || !host) return;
+            const minimal = this.isMinimalActionBarHost(host);
+            const launcher = panel.querySelector(`.${SCRIPT_PREFIX}-launcher`);
+            const icon = launcher?.querySelector?.("svg");
+
+            if (minimal) {
+                if (panel.dataset.visualStyle !== "minimal") {
+                    panel.dataset.visualStyle = "minimal";
+                }
+                for (const prop of [
+                    `--${SCRIPT_PREFIX}-launcher-bg`,
+                    `--${SCRIPT_PREFIX}-launcher-hover-bg`,
+                    `--${SCRIPT_PREFIX}-launcher-radius`,
+                    `--${SCRIPT_PREFIX}-launcher-backdrop`,
+                ]) {
+                    panel.style.removeProperty(prop);
+                }
+                const sample = this.getEmbeddedNativeButtonSample(host);
+                const sampleSvg =
+                    sample?.action?.querySelector?.("svg") ||
+                    host.querySelector?.('[data-e2e="comment-icon"] svg, [data-e2e="share-icon"] svg, [data-e2e="like-icon"] svg');
+                const svgRect = sampleSvg?.getBoundingClientRect?.();
+                const rawIconSize = svgRect && svgRect.width > 0 ? Math.max(svgRect.width, svgRect.height) : 20;
+                const iconSize = Math.round(clampNumber(rawIconSize, 18, 26, 20));
+                const controlSize = Math.max(iconSize + 4, 24);
+                const neutralAction = host.querySelector?.('[data-e2e="comment-icon"], [data-e2e="share-icon"]') || host;
+                const nativeColor = String(getComputedStyleSafe(this.window, neutralAction)?.color || "").trim();
+                if (nativeColor) {
+                    panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-color`, nativeColor);
+                }
+
+                panel.style.width = "100%";
+                panel.style.height = `${controlSize}px`; panel.style.flexBasis = `${controlSize}px`;
+                if (icon) {
+                    icon.style.width = `${iconSize}px`;
+                    icon.style.height = `${iconSize}px`;
+                }
+                if (launcher) launcher.className = `${SCRIPT_PREFIX}-launcher`;
+                return;
+            }
+
+            this.clearPanelVisualStyleVars(panel);
             const sample = this.getEmbeddedNativeButtonSample(host);
             const nativeControl = sample?.control || null;
             const controlRect = sample?.controlRect || nativeControl?.getBoundingClientRect?.();
             const rawControlSize = controlRect ? Math.max(controlRect.width, controlRect.height) : 48;
             const controlSize = Math.round(clampNumber(rawControlSize, 28, 64, 48));
-            const iconSize = Math.round(clampNumber(controlSize * 0.62, 18, 28, Math.round(controlSize * 0.55)));
+            const iconSize = Math.round(clampNumber(controlSize * 0.46, 18, 24, 22));
 
             panel.style.width = `${controlSize}px`;
             panel.style.height = `${controlSize}px`;
             panel.style.flexBasis = `${controlSize}px`;
-            const launcher = panel.querySelector(`.${SCRIPT_PREFIX}-launcher`);
-            const icon = launcher?.querySelector?.("svg");
             if (icon) {
                 icon.style.width = `${iconSize}px`;
                 icon.style.height = `${iconSize}px`;
@@ -10690,10 +10871,14 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             }
             for (const host of hosts) {
                 let panel = this.feedLaunchers.get(host);
+                const minimalHost = this.isMinimalActionBarHost(host);
                 if (!panel) {
                     panel = this.createLauncherPanel().panel;
                     panel.classList.add("embedded");
+                    if (minimalHost) panel.dataset.visualStyle = "minimal";
                     this.feedLaunchers.set(host, panel);
+                } else if (minimalHost && panel.dataset.visualStyle !== "minimal") {
+                    panel.dataset.visualStyle = "minimal";
                 }
                 panel.querySelector(`.${SCRIPT_PREFIX}-launcher`).setAttribute("aria-label", this.t("menu"));
                 if (this.panel?.parentElement !== host && panel.parentElement !== host) {
@@ -10711,6 +10896,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
 
         clearEmbeddedButtonMetrics() {
             if (!this.panel) return;
+            this.clearPanelVisualStyleVars(this.panel);
             this.panel.style.removeProperty("width");
             this.panel.style.removeProperty("height");
             this.panel.style.removeProperty("flex-basis");
@@ -10720,12 +10906,42 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             if (this.launcher) this.launcher.className = `${SCRIPT_PREFIX}-launcher`;
         }
 
-        syncFloatingButtonMetrics(anchorElement) {
+        syncFloatingButtonMetrics(anchorElement, placementMode = "") {
             if (!this.panel || !anchorElement) return;
+            this.clearPanelVisualStyleVars(this.panel);
+            if (placementMode) this.panel.dataset.visualStyle = placementMode;
+
             const rect = anchorElement.getBoundingClientRect?.();
             const rawSize = rect ? Math.max(rect.width, rect.height) : 40;
             const controlSize = Math.round(clampNumber(rawSize, 32, 56, 40));
-            const iconSize = Math.round(clampNumber(controlSize * 0.56, 18, 28, 22));
+            const anchorSvg = anchorElement.querySelector?.("svg");
+            const anchorSvgRect = anchorSvg?.getBoundingClientRect?.();
+            const rawIconSize = anchorSvgRect && anchorSvgRect.width > 0
+                ? Math.max(anchorSvgRect.width, anchorSvgRect.height) * 0.8
+                : controlSize * 0.48;
+            const iconSize = Math.round(clampNumber(rawIconSize, 18, 24, 19));
+
+            const styleTarget = anchorElement.matches?.("button,[role='button']")
+                ? anchorElement
+                : anchorElement.querySelector?.("button,[role='button']") || anchorElement;
+            const anchorStyle = getComputedStyleSafe(this.window, styleTarget) || getComputedStyleSafe(this.window, anchorElement);
+            const bg = String(anchorStyle?.backgroundColor || "").trim();
+            if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+                this.panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-bg`, bg);
+            }
+            const color = String(anchorStyle?.color || "").trim();
+            if (color) {
+                this.panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-color`, color);
+            }
+            const radius = String(anchorStyle?.borderRadius || "").trim();
+            if (radius && radius !== "0px") {
+                this.panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-radius`, radius);
+            }
+            const backdrop = String(anchorStyle?.backdropFilter || "").trim();
+            if (backdrop && backdrop !== "none") {
+                this.panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-backdrop`, backdrop);
+            }
+
             this.panel.style.width = `${controlSize}px`;
             this.panel.style.height = `${controlSize}px`;
             const icon = this.launcher?.querySelector?.("svg");
@@ -10752,6 +10968,11 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             if (this.menu && this.menu.parentElement !== this.document.body) {
                 this.document.body.appendChild(this.menu);
             }
+            if (this.isMinimalActionBarHost(host)) {
+                this.panel.dataset.visualStyle = "minimal";
+            }
+            this.panel.classList.remove("pending", "floating");
+            this.panel.classList.add("embedded");
             const reference = this.actionBarLocator.getActionBarInsertionReference(host);
             if (this.panel.parentElement !== host || this.panel.nextSibling !== reference) {
                 this.restoreFeedLauncher();
@@ -10761,8 +10982,6 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             }
             this.currentPlacementMode = "recommend";
             this.currentActionBarHost = host;
-            this.panel.classList.remove("pending", "floating");
-            this.panel.classList.add("embedded");
             this.clearPanelFixedPosition();
             this.syncEmbeddedButtonMetrics(host);
             this.updatePanelMenuPosition();
@@ -10819,7 +11038,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             this.panel.style.top = `${Math.round(top)}px`;
             this.panel.style.right = "auto";
             this.panel.style.bottom = "auto";
-            this.syncFloatingButtonMetrics(anchor);
+            this.syncFloatingButtonMetrics(anchor, placementMode);
             this.updatePanelMenuPosition();
             return true;
         }
@@ -13439,7 +13658,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     if (hasExternalMutation) {
                         const feedControlsAdded = lastPlacementSurface === "recommend" &&
                             records.some((record) => {
-                                const host = record.target.closest?.(RECOMMEND_ACTION_BAR_SELECTOR);
+                                const rawHost = record.target.closest?.(RECOMMEND_ACTION_BAR_SELECTOR);
+                                const host = this.actionBarLocator.resolveActionBarMountHost(rawHost);
                                 const needsLauncher = host && this.panel?.parentElement !== host &&
                                     this.feedLaunchers.get(host)?.parentElement !== host;
                                 return Array.from(record.addedNodes).some((node) =>
