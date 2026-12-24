@@ -42,6 +42,11 @@ TikTokHelper 是一个用于 TikTok Web 的浏览器用户脚本。它会在 Tik
 
 <details>
   <summary>1.2.X</summary>
+  <h3>1.2.4 ... 1.2.5</h3>
+<ul>
+<li>Compatible with the new version of the page.</li>
+<li>fix recommend icon & optical size.</li>
+</ul>
   <h3>1.2.3</h3>
 <ul>
 <li>优化推荐页下载按钮的显示速度，减少切换视频后的出现延迟。</li>
@@ -114,4 +119,4 @@ TikTokHelper 是一个用于 TikTok Web 的浏览器用户脚本。它会在 Tik
 
 ## License
 
-MIT
+MIT + No Capture License (MITNC-1.1)

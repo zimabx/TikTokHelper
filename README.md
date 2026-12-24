@@ -47,6 +47,11 @@ After installation, TikTokHelper adds a small floating button near the active Ti
 
 <details>
   <summary>1.2.X</summary>
+  <h3>1.2.4 ... 1.2.5</h3>
+<ul>
+<li>Compatible with the new version of the page.</li>
+<li>fix recommend icon & optical size.</li>
+</ul>
   <h3>1.2.3</h3>
 <ul>
 <li>Reduced the delay before the download button appears when switching videos in the For You feed.</li>
@@ -120,4 +125,4 @@ This is not an official TikTok product. Use it only for content you have the rig
 
 ## License
 
-MIT
+MIT + No Capture License (MITNC-1.1)
