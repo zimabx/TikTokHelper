@@ -5,7 +5,7 @@
 // @description:zh-CN	为 TikTok 网页端添加紧凑工具，支持视频与图集下载、视频帧截取、媒体详情、评论翻译和批量下载。
 // @namespace		https://github.com/zimabx/TikTokHelper
 // @supportURL		https://github.com/zimabx/TikTokHelper/issues
-// @version			1.2.5
+// @version			1.2.6
 // @author			zimabx
 // @match           https://*.tiktok.com/*
 // @icon            https://www.google.com/s2/favicons?sz=64&domain=tiktok.com
@@ -19,7 +19,8 @@
 // ==/UserScript==
 
 // Changelog
-// Compatible with the new version of the page (fix recommend icon flash & optical size)
+// Restored compatibility with previous feed layouts and video/photo pages opened via shared links.
+// Fixed feed download button color in light mode.
 
 (function (root) {
     "use strict";
@@ -6733,14 +6734,14 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover
 }
 [data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher,
 .${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher {
-  color: var(--${SCRIPT_PREFIX}-launcher-color, rgba(255, 255, 255, 0.9)) !important;
+  color: rgba(255, 255, 255, 0.9) !important;
   transition: color 150ms ease;
 }
 [data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher,
 [data-e2e="anchoring-engagement-vertical"] .${SCRIPT_PREFIX}-panel.embedded.open .${SCRIPT_PREFIX}-launcher,
 .${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"] .${SCRIPT_PREFIX}-launcher-shell:hover .${SCRIPT_PREFIX}-launcher,
 .${SCRIPT_PREFIX}-panel.embedded[data-visual-style="minimal"].open .${SCRIPT_PREFIX}-launcher {
-  color: var(--${SCRIPT_PREFIX}-launcher-hover-color, rgba(255, 255, 255, 0.75)) !important;
+  color: rgba(255, 255, 255, 0.75) !important;
 }
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-shell,
 .${SCRIPT_PREFIX}-panel.floating .${SCRIPT_PREFIX}-launcher-icon-wrapper,
@@ -10809,6 +10810,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 for (const prop of [
                     `--${SCRIPT_PREFIX}-launcher-bg`,
                     `--${SCRIPT_PREFIX}-launcher-hover-bg`,
+                    `--${SCRIPT_PREFIX}-launcher-color`,
+                    `--${SCRIPT_PREFIX}-launcher-hover-color`,
                     `--${SCRIPT_PREFIX}-launcher-radius`,
                     `--${SCRIPT_PREFIX}-launcher-backdrop`,
                 ]) {
@@ -10822,11 +10825,6 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 const rawIconSize = svgRect && svgRect.width > 0 ? Math.max(svgRect.width, svgRect.height) : 20;
                 const iconSize = Math.round(clampNumber(rawIconSize, 18, 26, 20));
                 const controlSize = Math.max(iconSize + 4, 24);
-                const neutralAction = host.querySelector?.('[data-e2e="comment-icon"], [data-e2e="share-icon"]') || host;
-                const nativeColor = String(getComputedStyleSafe(this.window, neutralAction)?.color || "").trim();
-                if (nativeColor) {
-                    panel.style.setProperty(`--${SCRIPT_PREFIX}-launcher-color`, nativeColor);
-                }
 
                 panel.style.width = "100%";
                 panel.style.height = `${controlSize}px`; panel.style.flexBasis = `${controlSize}px`;
@@ -11120,23 +11118,52 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     : "profile-no-controls",
                 };
             }
-            if (pageType !== "recommend" || this.openImageOverlay) {
+            if ((pageType !== "recommend" && pageType !== "detail") || this.openImageOverlay) {
                 return { surface: pageType, mode: "inactive", signature: "" };
             }
 
             const host = this.menuLifecycle.isOpen && this.menuActionAnchor?.isConnected
                 ? this.menuActionAnchor
                 : this.actionBarLocator.findActionBarHost();
-            const rect = this.actionBarLocator.getElementRect(host);
-            const childCount = this.actionBarLocator.getNativeActionChildren(host).length;
-            return {
-                surface: pageType,
-                mode: host ? "recommend" : "inactive",
-                host,
-                signature: rect
-                ? `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)},${childCount}`
-          : "no-action-bar",
-            };
+            if (host) {
+                const rect = this.actionBarLocator.getElementRect(host);
+                const childCount = this.actionBarLocator.getNativeActionChildren(host).length;
+                return {
+                    surface: "recommend",
+                    mode: "recommend",
+                    host,
+                    signature: rect
+                    ? `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)},${childCount}`
+                    : "no-action-bar",
+                };
+            }
+
+            if (pageType === "detail") {
+                const viewportWidth = this.window.innerWidth || 0;
+                const viewportHeight = this.window.innerHeight || 0;
+                const anchor = Array.from(
+                    this.document.querySelectorAll(PROFILE_BROWSE_ELLIPSIS_SELECTOR),
+                ).find((el) => {
+                    const r = el.getBoundingClientRect?.();
+                    return Boolean(
+                        r && r.width >= 24 && r.height >= 24 &&
+                        getVisibleRectRatio(r, viewportWidth, viewportHeight) >= 0.5,
+                    );
+                }) || null;
+                if (anchor) {
+                    const rect = this.actionBarLocator.getElementRect(anchor);
+                    return {
+                        surface: "profile-dialog",
+                        mode: "profile-dialog",
+                        anchor,
+                        signature: rect
+                        ? `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`
+                        : "no-detail-ellipsis",
+                    };
+                }
+            }
+
+            return { surface: pageType, mode: "inactive", signature: "no-action-bar" };
         }
 
         mountPanel(placement = this.resolvePanelPlacement()) {
@@ -13656,7 +13683,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                         return true;
                     });
                     if (hasExternalMutation) {
-                        const feedControlsAdded = lastPlacementSurface === "recommend" &&
+                        const feedControlsAdded = (lastPlacementSurface === "recommend" || lastPlacementSurface === "detail") &&
                             records.some((record) => {
                                 const rawHost = record.target.closest?.(RECOMMEND_ACTION_BAR_SELECTOR);
                                 const host = this.actionBarLocator.resolveActionBarMountHost(rawHost);
