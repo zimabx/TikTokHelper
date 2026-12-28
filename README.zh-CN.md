@@ -41,9 +41,11 @@ TikTokHelper 是一个用于 TikTok Web 的浏览器用户脚本。它会在 Tik
 ## 更新说明
 
 <details>
-  <summary>1.2.X</summary>
-  <h3>1.2.4 ... 1.2.5</h3>
+  <summary>1.2</summary>
+  <h3>1.2.4 ... 1.2.6</h3>
 <ul>
+<li>Restored compatibility with previous feed layouts and video/photo pages opened via shared links.</li>
+<li>Fixed feed download button color in light mode.</li>
 <li>Compatible with the new version of the page.</li>
 <li>fix recommend icon & optical size.</li>
 </ul>
@@ -78,7 +80,7 @@ TikTokHelper 是一个用于 TikTok Web 的浏览器用户脚本。它会在 Tik
 </details>
 
 <details>
-  <summary>1.1.X</summary>
+  <summary>1.1</summary>
   <h3>1.1.2</h3>
 <ul>
 <li>新增评论翻译启动方式设置，支持手动开启 / 自动开启。</li>
