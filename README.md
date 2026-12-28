@@ -46,9 +46,11 @@ After installation, TikTokHelper adds a small floating button near the active Ti
 ## Release Notes
 
 <details>
-  <summary>1.2.X</summary>
-  <h3>1.2.4 ... 1.2.5</h3>
+  <summary>1.2</summary>
+  <h3>1.2.4 ... 1.2.6</h3>
 <ul>
+<li>Restored compatibility with previous feed layouts and video/photo pages opened via shared links.</li>
+<li>Fixed feed download button color in light mode.</li>
 <li>Compatible with the new version of the page.</li>
 <li>fix recommend icon & optical size.</li>
 </ul>
@@ -83,7 +85,7 @@ After installation, TikTokHelper adds a small floating button near the active Ti
 </details>
 
 <details>
-  <summary>1.1.X</summary>
+  <summary>1.1</summary>
   <h3>1.1.2</h3>
 <ul>
 <li>Added settings for comment translation activation, supporting manual and automatic activation.</li>
