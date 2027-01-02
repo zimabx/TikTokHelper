@@ -46,6 +46,20 @@ After installation, TikTokHelper adds a small floating button near the active Ti
 ## Release Notes
 
 <details>
+  <summary>1.3</summary>
+  <h3>1.3.0</h3><ul>
+<li>Improved video and photo download reliability.</li>
+<li>Fixed duplicate filenames for photo albums and short drama episodes when filenames are truncated.</li>
+<li>Fixed missing download buttons and menu positioning issues on certain pages.</li>
+<li>Fixed missing bulk download buttons for playlists and short dramas.</li>
+<li>Improved comment translation stability when switching videos, languages, or translation providers.</li>
+<li>Fixed profile bulk selection, drag selection, and selection state issues.</li>
+<li>Fixed a potential black screen issue during dark mode startup.</li>
+<li>Improved keyboard shortcuts, settings storage, and media detection.</li>
+<li>Fixed other known issues and improved overall stability and compatibility.</li></ul>
+</details>
+
+<details>
   <summary>1.2</summary>
   <h3>1.2.4 ... 1.2.6</h3>
 <ul>

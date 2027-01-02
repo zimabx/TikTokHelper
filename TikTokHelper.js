@@ -5,13 +5,12 @@
 // @description:zh-CN	为 TikTok 网页端添加紧凑工具，支持视频与图集下载、视频帧截取、媒体详情、评论翻译和批量下载。
 // @namespace		https://github.com/zimabx/TikTokHelper
 // @supportURL		https://github.com/zimabx/TikTokHelper/issues
-// @version			1.2.6
+// @version			1.3.0
 // @author			zimabx
 // @match           https://*.tiktok.com/*
 // @icon            https://www.google.com/s2/favicons?sz=64&domain=tiktok.com
-// @license         MIT
+// @license         MITNC
 // @grant           GM_xmlhttpRequest
-// @grant           GM_download
 // @grant           GM_registerMenuCommand
 // @connect         *
 // @noframes
@@ -19,8 +18,15 @@
 // ==/UserScript==
 
 // Changelog
-// Restored compatibility with previous feed layouts and video/photo pages opened via shared links.
-// Fixed feed download button color in light mode.
+// Improved video and photo download reliability.
+// Fixed duplicate filenames for photo albums and short drama episodes when filenames are truncated.
+// Fixed missing download buttons and menu positioning issues on certain pages.
+// Fixed missing bulk download buttons for playlists and short dramas.
+// Improved comment translation stability when switching videos, languages, or translation providers.
+// Fixed profile bulk selection, drag selection, and selection state issues.
+// Fixed a potential black screen issue during dark mode startup.
+// Improved keyboard shortcuts, settings storage, and media detection.
+// Fixed other known issues and improved overall stability and compatibility.
 
 (function (root) {
     "use strict";
@@ -32,16 +38,16 @@
         const doc = root?.document;
         if (!doc) return;
 
-        try {
-            const raw = root.localStorage?.getItem(CONFIG_KEY);
-            const value = raw ? JSON.parse(raw)?.dark_boot_screen : undefined;
-            const normalized = String(value ?? "").trim().toLowerCase();
-            if (value !== true && !["dark", "true", "1", "yes", "on"].includes(normalized)) {
-                return;
+        const isDarkEnabled = () => {
+            try {
+                const raw = root.localStorage?.getItem(CONFIG_KEY);
+                const value = raw ? JSON.parse(raw)?.dark_boot_screen : undefined;
+                return ["dark", "true", "1", "yes", "on"].includes(String(value ?? "").trim().toLowerCase());
+            } catch (_err) {
+                return false;
             }
-        } catch (_err) {
-            return;
-        }
+        };
+        if (!isDarkEnabled()) return;
 
         const ATTR = `data-${SCRIPT_PREFIX}-black-gate`;
         const STYLE_ID = `${SCRIPT_PREFIX}-black-gate-style`;
@@ -129,9 +135,11 @@
             failSafeTimer = root.setTimeout(() => release("failsafe"), FAILSAFE_MS);
         };
 
-        root.addEventListener("beforeunload", hold, true);
+        root.addEventListener("pageshow", (event) => {
+            if (event.persisted) doc.documentElement?.removeAttribute(ATTR);
+        }, true);
         root.addEventListener("pagehide", (event) => {
-            if (!event.persisted) hold();
+            if (!event.persisted && isDarkEnabled()) hold();
         }, true);
 
         start();
@@ -142,10 +150,6 @@
           typeof GM_xmlhttpRequest !== "undefined"
     ? GM_xmlhttpRequest
     : root?.GM_xmlhttpRequest;
-    const gmDownload =
-          typeof GM_download !== "undefined"
-    ? GM_download
-    : root?.GM_download;
     const gmRegisterMenuCommand =
           typeof GM_registerMenuCommand !== "undefined"
     ? GM_registerMenuCommand
@@ -391,6 +395,7 @@
             download_failed: "Download failed",
             download_cancelled: "Download cancelled",
             settings_saved: "Settings saved.",
+            settings_session_only: "Storage unavailable. Settings apply until you reload this page.",
             details_title: "TikTok Helper Details",
             appearance_section: "Appearance",
             dark_boot_screen: "Startup page",
@@ -544,6 +549,7 @@
             bulk_download_result_detailed: "Success ${success}, failed ${failed}.",
             bulk_download_cancelled: "Bulk download cancelled",
             short_drama_download_all: "Download all episodes (${count})",
+            short_drama_download: "Download all episodes",
             short_drama_confirm_title: "${title} · ${count} Episodes",
             short_drama_loading: "Loading episodes",
             short_drama_load_failed: "Could not load the complete episode list.",
@@ -587,6 +593,7 @@
             download_failed: "下载失败",
             download_cancelled: "下载已取消",
             settings_saved: "设置已保存。",
+            settings_session_only: "浏览器存储不可用，设置仅在本次页面刷新前生效。",
             details_title: "TikTok Helper 详情",
             appearance_section: "外观",
             dark_boot_screen: "启动页",
@@ -740,6 +747,7 @@
             bulk_download_result_detailed: "成功 ${success}，失败 ${failed}。",
             bulk_download_cancelled: "批量下载已取消",
             short_drama_download_all: "下载全集（${count} 集）",
+            short_drama_download: "下载全集",
             short_drama_confirm_title: "${title} · ${count} 集",
             short_drama_loading: "正在加载剧集",
             short_drama_load_failed: "无法加载完整剧集列表。",
@@ -809,7 +817,7 @@
     }
 
     function normalizeHotkey(value = "") {
-        const parts = String(value || "")
+        const parts = String(value || "").replace(/(^|\+)\+$/, "$1Plus")
         .split("+")
         .map((part) => part.trim())
         .filter(Boolean);
@@ -822,9 +830,11 @@
             else if (lower === "shift") modifiers.add("Shift");
             else if (lower === "alt" || lower === "option") modifiers.add("Alt");
             else if (["meta", "cmd", "command", "win"].includes(lower)) modifiers.add("Meta");
+            else if (lower === "space") key = "Space";
+            else if (lower === "plus") key = "Plus";
             else key = part.length === 1 ? part.toUpperCase() : part;
         }
-        if (!key) return "";
+        if (!key || key === "AltGraph" || (key === "Space" && !modifiers.size)) return "";
         return [
             modifiers.has("Ctrl") ? "Ctrl" : "",
             modifiers.has("Shift") ? "Shift" : "",
@@ -838,9 +848,11 @@
 
     function hotkeyFromEvent(event = {}) {
         const rawKey = String(event.key || "");
-        if (!rawKey || ["Control", "Shift", "Alt", "Meta"].includes(rawKey)) return "";
+        if (!rawKey || ["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(rawKey)) return "";
         if (rawKey === "Backspace" || rawKey === "Delete") return "";
-        const key = rawKey.length === 1 ? rawKey.toUpperCase() : rawKey;
+        if (rawKey === " " && !(event.ctrlKey || event.shiftKey || event.altKey || event.metaKey)) return "";
+        const key = rawKey === " " ? "Space" : rawKey === "+" ? "Plus"
+            : rawKey.length === 1 ? rawKey.toUpperCase() : rawKey;
         return [
             event.ctrlKey ? "Ctrl" : "",
             event.shiftKey ? "Shift" : "",
@@ -955,11 +967,10 @@
             40,
             DEFAULT_CONFIG.profile_bulk_checkbox_size,
         );
-        next.shortcut_download = normalizeHotkey(next.shortcut_download);
-        if (next.shortcut_download === "M") next.shortcut_download = "";
-        next.shortcut_frame = normalizeHotkey(next.shortcut_frame);
-        next.shortcut_details = normalizeHotkey(next.shortcut_details);
-        next.shortcut_settings = normalizeHotkey(next.shortcut_settings);
+        for (const key of SHORTCUT_CONFIG_KEYS) {
+            const hotkey = normalizeHotkey(next[key]);
+            next[key] = hotkey === "M" ? "" : hotkey;
+        }
         next.show_test_notification_menu = normalizeConfigBoolean(
             next.show_test_notification_menu,
             DEFAULT_CONFIG.show_test_notification_menu,
@@ -1116,7 +1127,7 @@
                     ...ensureArray(value.url_list),
                     value.Url,
                     value.url,
-                    value.uri,
+                    typeof value.uri === "string" && /^(?:https:)?\/\//i.test(value.uri) ? value.uri : "",
                 ];
             }),
         );
@@ -1831,7 +1842,9 @@
         if (!rawItem || typeof rawItem !== "object") return null;
         const id = getVideoItemId(rawItem);
         if (!id) return rawItem;
-        const nestedAuthor = rawItem.author || rawItem.authorInfo || {};
+        const nestedAuthor = typeof rawItem.author === "string"
+            ? rawItem.authorInfo || {}
+            : rawItem.author || rawItem.authorInfo || {};
         const author = mergeFilledItemRecords([
             {
                 id: firstString(
@@ -1849,6 +1862,7 @@
                     nestedAuthor.short_id,
                     rawItem.authorUniqueId,
                     rawItem.author_unique_id,
+                    typeof rawItem.author === "string" ? rawItem.author.replace(/^@/, "") : "",
                 ),
                 secUid: firstString(
                     nestedAuthor.secUid,
@@ -1951,7 +1965,7 @@
             groupId: String(item.groupId || item.group_id || item.groupID || id || ""),
             author: {
                 id: String(author.id || author.uid || author.userId || author.user_id || ""),
-                uniqueId: uniqueId || secUid,
+                uniqueId,
                 secUid,
                 nickname: author.nickname || author.nickName || author.uniqueId || author.unique_id || "",
                 avatarUrl: firstUrl(
@@ -2104,6 +2118,14 @@
         };
     }
 
+    function getProfileCollection(card) {
+        if (card.matches('a[href*="/playlist/"]')) return getPlaylistDescriptorFromUrl(card.href);
+        const dramaId = card.getAttribute("data-drama-id") || "";
+        if (!/^\d{15,22}$/.test(dramaId)) return null;
+        const title = card.closest("button")?.getAttribute("aria-label")?.trim() || "Short Drama";
+        return { dramaId, title };
+    }
+
     function pickVideoElementSource(videoElement) {
         const currentSrc = videoElement?.currentSrc || "";
         if (currentSrc && !currentSrc.startsWith("blob:")) return currentSrc;
@@ -2192,6 +2214,20 @@
         return cleanBase + extension;
     }
 
+    function normalizeFilenameWithSuffix(base, suffix, extension, maxLength) {
+        const limit = Math.floor(clampNumber(Number(maxLength), 8, 255, DEFAULT_CONFIG.filename_max_length));
+        const ext = "." + extension;
+        const available = limit - ext.length;
+        // At the minimum length prefer the sequence number or a short asset label.
+        if (suffix.length >= available) {
+            const number = suffix.match(/\d+/)?.[0];
+            if (number) suffix = number.slice(-available);
+            else suffix = suffix === "_comment_image" ? "_i" : suffix.slice(0, 2);
+        }
+        if (suffix.length === available) return suffix + ext;
+        return normalizeFilename(base, { maxLength: available - suffix.length }) + suffix + ext;
+    }
+
     function normalizeFileExtension(value = "", fallback = "mp4") {
         const text = String(value || fallback || "")
         .trim()
@@ -2271,10 +2307,9 @@
             url.match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i)?.[1],
             "jpg",
         );
-        return normalizeFilename(`${base}_image${formatAlbumIndex(index, merged.album_index_format)}.${extension}`, {
-            maxLength: Number(merged.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-            preserveExtension: true,
-        });
+        return normalizeFilenameWithSuffix(
+            base, "_image" + formatAlbumIndex(index, merged.album_index_format), extension, merged.filename_max_length,
+        );
     }
 
     function formatNumber(value, language = "en") {
@@ -2361,13 +2396,9 @@
         });
         const baseName = buildFilename(media, merged);
         const videoName = buildVideoFilename(media, merged, media.video?.format || "mp4");
-        const filenameOptions = {
-            maxLength: Number(merged.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-            preserveExtension: true,
-        };
-        const coverName = normalizeFilename(`${baseName}_cover.jpg`, filenameOptions);
-        const dynamicName = normalizeFilename(`${baseName}_dynamic.webp`, filenameOptions);
-        const musicName = normalizeFilename(`${baseName}_music.mp3`, filenameOptions);
+        const coverName = normalizeFilenameWithSuffix(baseName, "_cover", "jpg", merged.filename_max_length);
+        const dynamicName = normalizeFilenameWithSuffix(baseName, "_dynamic", "webp", merged.filename_max_length);
+        const musicName = normalizeFilenameWithSuffix(baseName, "_music", "mp3", merged.filename_max_length);
         const videoSources = ensureArray(media.video?.sources)
         .filter((source) => source?.url)
         .map((source, index) => ({
@@ -2655,7 +2686,7 @@
     }
 
     function getItemUsername(item = {}) {
-        const author = item?.author || item?.authorInfo || {};
+        const author = typeof item?.author === "string" ? item.authorInfo || {} : item?.author || item?.authorInfo || {};
         return String(
             author.uniqueId ||
             author.unique_id ||
@@ -2663,7 +2694,7 @@
             author.short_id ||
             item.authorUniqueId ||
             item.author_unique_id ||
-            "",
+            (typeof item.author === "string" ? item.author : ""),
         ).replace(/^@/, "");
     }
 
@@ -2751,9 +2782,11 @@
         })
         .filter((entry) => entry.element);
         const queue = [];
-        for (const start of starts) {
-            let element = start.element;
-            for (let distance = 0; element && distance <= 2; distance += 1) {
+        for (let distance = 0; distance <= 2; distance += 1) {
+            for (const start of starts) {
+                let element = start.element;
+                for (let step = 0; element && step < distance; step += 1) element = element.parentElement;
+                if (!element) continue;
                 for (const rootValue of getReactInternalRoots(element)) {
                     queue.push({
                         value: rootValue,
@@ -2762,7 +2795,6 @@
                         distance,
                     });
                 }
-                element = element.parentElement || null;
             }
         }
 
@@ -3263,11 +3295,12 @@
                         conflictingUsernames,
                         fragmentCount: pageFragments.length,
                     });
+                    if (!wrapperExact && !pageExact) continue;
                     if (conflictingUsernames.length) {
                         authorAmbiguities.push({ id, authorEvidence, usernames: conflictingUsernames });
                         continue;
                     }
-                    if ((!wrapperExact && !pageExact) || !username) continue;
+                    if (!username) continue;
                     const evidence = wrapperExact
                     ? "local-react-wrapper-author"
                     : "local-react-page-exact";
@@ -3416,7 +3449,7 @@
         if (!value || typeof value !== "object" || Array.isArray(value)) return false;
         try {
             const prototype = Object.getPrototypeOf(value);
-            return prototype === Object.prototype || prototype === null;
+            return prototype === null || Object.getPrototypeOf(prototype) === null;
         } catch (_err) {
             return false;
         }
@@ -3667,7 +3700,7 @@
                 });
             }
 
-            this.putCached(id, merged);
+            if (localFragments.length || pageFragments.length) this.putCached(id, merged);
             const source = pageFragments.length
             ? "local-page-exact"
             : localFragments.length
@@ -3775,8 +3808,16 @@
 
         save(next) {
             const data = sanitizeConfig({ ...this.data, ...next });
-            this.storage?.setItem(CONFIG_KEY, JSON.stringify(data));
             this.data = data;
+            this.persisted = false;
+            try {
+                if (this.storage) {
+                    this.storage.setItem(CONFIG_KEY, JSON.stringify(data));
+                    this.persisted = true;
+                }
+            } catch (_err) {
+                // Keep this session usable when storage is blocked or full.
+            }
             return this.data;
         }
 
@@ -4142,7 +4183,10 @@
         canTranslateText(text = "", options = {}) {
             const sourceText = String(text || "");
             if (!super.canTranslateText(sourceText, options)) return false;
-            return this.createRequestUrl(sourceText, options).toString().length <= 8000;
+            const url = this.createRequestUrl(sourceText, options);
+            // A new batch nonce changes the token length between sizing and sending.
+            if (options.batch) url.searchParams.set("tk", "999999.1048575");
+            return url.toString().length <= 8000;
         }
 
         async translateSingle(text = "", options = {}) {
@@ -4178,7 +4222,7 @@
             return { maxItems: 10, maxPayloadChars: 3000 };
         }
 
-        async getCredentials(options = {}) {
+        async getCredentials() {
             if (this.credentials && Date.now() < this.credentialsExpireAt) {
                 return this.credentials;
             }
@@ -4188,7 +4232,6 @@
                 const response = await this.request({
                     url: "https://www.bing.com/translator",
                     timeout: 18000,
-                    signal: options.signal,
                 });
                 const page = String(response.responseText || "");
                 const tokenMatch = page.match(
@@ -4244,7 +4287,7 @@
         async requestTranslationText(text = "", options = {}) {
             const sourceText = String(text || "").trim();
             if (!sourceText) return { text: "", detectedLanguage: "" };
-            const credentials = await this.getCredentials(options);
+            const credentials = await this.getCredentials();
             const target = mapBingTranslationLanguage(
                 options.target || DEFAULT_CONFIG.comment_translation_target,
             );
@@ -4353,7 +4396,7 @@
             const maxItems = Math.max(1, Number(limits.maxItems || 20));
             const packedText = createPackedTranslationBatch(texts).text;
             const withinProviderLimit = typeof provider.canTranslateText === "function"
-            ? provider.canTranslateText(packedText, options)
+            ? provider.canTranslateText(packedText, { ...options, batch: true })
             : packedText.length <= Math.max(1, Number(limits.maxPayloadChars || 5000));
             return (
                 texts.length > 0 &&
@@ -4570,6 +4613,7 @@
     }
 
     const COMMENT_TEXT_SELECTOR = '[data-e2e="comment-level-1"], [data-e2e="comment-level-2"]';
+    const COMMENT_LIST_SELECTOR = '[data-e2e="comment-list"], [data-e2e="comment-list-scroll-container"]';
     const MAX_SCRIPT_TRANSLATION_BATCH_ITEMS = 10;
     const COMMENT_TRANSLATION_RETRY_DELAY_MS = 30000;
     const COMMENT_TRANSLATION_MAX_ATTEMPTS = 3;
@@ -4708,8 +4752,8 @@
             if (profilePanel) {
                 const profileComment = commentElements.find((element) => profilePanel.contains?.(element)) || null;
                 let profileList =
-                    profileComment?.closest?.('[data-e2e="comment-list"], [class*="DivCommentListContainer"], [class*="CommentListContainer"]') ||
-                    profilePanel.querySelector?.('[data-e2e="comment-list"], [class*="DivCommentListContainer"], [class*="CommentListContainer"]') ||
+                    profileComment?.closest?.(`${COMMENT_LIST_SELECTOR}, [class*="CommentListContainer"]`) ||
+                    profilePanel.querySelector?.(`${COMMENT_LIST_SELECTOR}, [class*="CommentListContainer"]`) ||
                     null;
                 if (!profileList && profileComment) {
                     let candidate = profileComment.parentElement;
@@ -4739,10 +4783,12 @@
                 };
             }
 
-            const first = commentElements.find((element) => this.isRendered(element)) || null;
+            const first = commentElements.find((element) =>
+                this.isRendered(element) || this.isRendered(this.records.get(element)?.translatedElement)
+            ) || null;
             const list =
-                  first?.closest?.('[data-e2e="comment-list"], [class*="DivCommentListContainer"]') ||
-                  Array.from(this.document.querySelectorAll('[data-e2e="comment-list"]')).find((element) => this.isRendered(element)) ||
+                  first?.closest?.(`${COMMENT_LIST_SELECTOR}, [class*="DivCommentListContainer"]`) ||
+                  Array.from(this.document.querySelectorAll(COMMENT_LIST_SELECTOR)).find((element) => this.isRendered(element)) ||
                   null;
             let rootElement =
                 first?.closest?.('section, [role="complementary"], aside, [class*="CommentSidebarContainer"], [class*="DivCommentContainer"]') ||
@@ -4834,7 +4880,7 @@
             return visibleId ? `media:${visibleId}` : null;
         }
 
-        resetForVideo(nextVideoKey) {
+        resetTranslationRecords() {
             this.abortActiveRequests();
             this.generation += 1;
             this.queue.length = 0;
@@ -4845,6 +4891,10 @@
                 element.classList.remove(`${SCRIPT_PREFIX}-comment-original-hidden`);
             }
             this.records = new WeakMap();
+        }
+
+        resetForVideo(nextVideoKey) {
+            this.resetTranslationRecords();
             const autoOpen = this.app.configStore.get().comment_translation_auto_open === "auto";
             this.enabled = autoOpen;
             this.displayMode = autoOpen ? "translated" : "original";
@@ -4985,6 +5035,7 @@
         }
 
         stop() {
+            this.generation += 1;
             this.enabled = false;
             this.displayMode = "original";
             this.abortActiveRequests();
@@ -5073,6 +5124,7 @@
             let record = this.records.get(element);
             if (record && record.original === currentText) return record;
             record?.translatedElement?.remove?.();
+            element.classList.remove(`${SCRIPT_PREFIX}-comment-original-hidden`);
             record = {
                 original: currentText,
                 translated: "",
@@ -5118,7 +5170,7 @@
             const showTranslation = this.enabled && this.displayMode === "translated";
             const replaceOriginal =
                   showTranslation && this.app.configStore.get().comment_translation_display_mode === "replace";
-            for (const element of this.getCommentElements()) {
+            for (const element of this.document.querySelectorAll(COMMENT_TEXT_SELECTOR)) {
                 const record = this.records.get(element);
                 if (!record?.translatedElement) continue;
                 element.classList.toggle(`${SCRIPT_PREFIX}-comment-original-hidden`, replaceOriginal);
@@ -5273,49 +5325,47 @@
             this.batchInFlight = this.activeBatches.size > 0;
             this.updateButton();
 
+            const isCurrentTask = (task) => {
+                if (task.generation !== this.generation || this.records.get(task.element) !== task.record) return false;
+                if (!task.element?.isConnected || this.getCommentText(task.element) !== task.record.original) {
+                    task.record.status = "idle";
+                    return false;
+                }
+                return true;
+            };
+
             const applyTranslatedItem = (task, translatedValue) => {
-                if (
-                    task.generation !== this.generation ||
-                    !task.element?.isConnected ||
-                    this.records.get(task.element) !== task.record
-                ) return;
+                if (!isCurrentTask(task)) return;
                 task.record.translated = String(translatedValue || "").trim();
                 task.record.status = "done";
                 this.renderRecord(task.element, task.record);
             };
 
             const markTaskUntranslated = (task) => {
-                if (
-                    task.generation !== this.generation ||
-                    !task.element?.isConnected ||
-                    this.records.get(task.element) !== task.record
-                ) return;
+                if (!isCurrentTask(task)) return;
                 task.record.translated = "";
                 task.record.status = "untranslated";
             };
 
             const markTaskFailed = (task, error) => {
-                if (
-                    task.generation !== this.generation ||
-                    !task.element?.isConnected ||
-                    this.records.get(task.element) !== task.record
-                ) return false;
-                if (!this.enabled) {
+                if (!isCurrentTask(task)) return false;
+                if (!this.enabled || error?.name === "AbortError") {
                     task.record.status = "idle";
                     return false;
                 }
                 const rateLimited = Number(error?.status || 0) === 429;
                 const stopTranslation = rateLimited || Boolean(error?.stopTranslation);
-                task.record.failureCount = Number(task.record.failureCount || 0) + 1;
-                task.record.status = stopTranslation || error?.nonRetryable ||
-                    task.record.failureCount >= COMMENT_TRANSLATION_MAX_ATTEMPTS
-                    ? "blocked"
-                : "failed";
-                task.record.failedAt = Date.now();
-                if (task.record.status === "failed") {
-                    this.scheduleRetry(COMMENT_TRANSLATION_RETRY_DELAY_MS);
+                if (stopTranslation) {
+                    // stop() resets pending tasks across all batches and invalidates their callbacks.
+                    this.stop();
+                    this.applyDisplayMode();
+                } else {
+                    task.record.failureCount += 1;
+                    task.record.status = error?.nonRetryable || task.record.failureCount >= COMMENT_TRANSLATION_MAX_ATTEMPTS
+                        ? "blocked" : "failed";
+                    task.record.failedAt = Date.now();
+                    if (task.record.status === "failed") this.scheduleRetry(COMMENT_TRANSLATION_RETRY_DELAY_MS);
                 }
-                if (stopTranslation) this.stop();
                 if (Date.now() - this.lastErrorToastAt > 8000) {
                     this.lastErrorToastAt = Date.now();
                     this.app.notifications.toast(this.app.t("comment_translation_failed"), {
@@ -5335,14 +5385,10 @@
                     target: firstTask.target,
                     signal: requestController?.signal,
                 }).then((result) => {
-                    if (
-                        firstTask.generation !== this.generation ||
-                        !firstTask.element?.isConnected ||
-                        this.records.get(firstTask.element) !== firstTask.record
-                    ) return;
                     if (result?.status === "translated" && String(result.text || "").trim()) {
                         applyTranslatedItem(firstTask, result.text);
                     } else if (result?.status === "unchanged" || result?.status === "untranslated") {
+                        if (!isCurrentTask(firstTask)) return;
                         firstTask.record.translated = "";
                         firstTask.record.status = result.status;
                     } else {
@@ -5375,7 +5421,7 @@
                         }
                     });
                 }).catch((error) => {
-                    const fallbackToSingle = (
+                    const fallbackToSingle = error?.name !== "AbortError" && !error?.stopTranslation && (
                         !Number.isFinite(Number(error?.status)) || Number(error.status) < 500
                     ) && Number(error?.status || 0) !== 429 && (
                         error?.batchParseFailure ||
@@ -5385,11 +5431,7 @@
                         )
                     );
                     if (fallbackToSingle) {
-                        const retryTasks = batch.filter((task) => (
-                            task.generation === this.generation &&
-                            task.element?.isConnected &&
-                            this.records.get(task.element) === task.record
-                        ));
+                        const retryTasks = batch.filter(isCurrentTask);
                         for (const task of retryTasks) {
                             task.forceSingle = true;
                             task.record.status = "pending";
@@ -5468,21 +5510,7 @@
                 this.updateButton();
                 return;
             }
-            this.abortActiveRequests();
-            this.generation += 1;
-            this.queue.length = 0;
-            this.clearRetryTimer();
-            for (const element of this.getCommentElements()) {
-                const record = this.records.get(element);
-                if (!record) continue;
-                record.translated = "";
-                record.status = "idle";
-                record.failedAt = 0;
-                record.failureCount = 0;
-                record.translatedElement?.remove?.();
-                record.translatedElement = null;
-                element.classList.remove(`${SCRIPT_PREFIX}-comment-original-hidden`);
-            }
+            this.resetTranslationRecords();
             if (this.enabled) {
                 this.displayMode = "translated";
                 this.scheduleScan(0);
@@ -5736,11 +5764,11 @@
     }
 
     class Downloader {
-        constructor(win, gmRequest = null, gmDownloadFn = null) {
+        constructor(win, gmRequest = null) {
             this.window = win;
             this.gmRequest = gmRequest;
-            this.gmDownload = gmDownloadFn;
             this.lastResult = null;
+            this.pendingBlobUrls = [];
         }
 
         getDebugSnapshot() {
@@ -5800,7 +5828,8 @@
                 if (signal?.aborted || (!timedOut && isDownloadCancelledError(err))) {
                     throw createDownloadCancelledError();
                 }
-                if (!this.gmRequest) throw timedOut ? new Error("Request timeout") : err;
+                if (timedOut) throw new Error("Request timeout");
+                if (!this.gmRequest) throw err;
                 return this.fetchBlobWithGm(url, headers, signal);
             } finally {
                 this.window.clearTimeout(timeoutTimer);
@@ -5882,77 +5911,6 @@
             });
         }
 
-        downloadWithGm(url, filename, headers = {}, signal = null) {
-            if (typeof this.gmDownload !== "function") {
-                return Promise.reject(new Error("GM_download unavailable"));
-            }
-
-            return new Promise((resolve, reject) => {
-                if (signal?.aborted) {
-                    reject(createDownloadCancelledError());
-                    return;
-                }
-                let download = null;
-                let settled = false;
-                let timeoutTimer = null;
-                const cleanup = () => {
-                    this.window.clearTimeout(timeoutTimer);
-                    signal?.removeEventListener?.("abort", onAbort);
-                };
-                const settle = (callback, value) => {
-                    if (settled) return;
-                    settled = true;
-                    cleanup();
-                    callback(value);
-                };
-                const onAbort = () => {
-                    try {
-                        download?.abort?.();
-                    } catch (_err) {
-                    }
-                    settle(reject, createDownloadCancelledError());
-                };
-                const onTimeout = () => {
-                    settle(reject, new Error("Download timeout"));
-                    try {
-                        download?.abort?.();
-                    } catch (_err) {
-                    }
-                };
-                signal?.addEventListener?.("abort", onAbort, { once: true });
-                timeoutTimer = this.window.setTimeout(onTimeout, DOWNLOAD_TIMEOUT_MS);
-                try {
-                    download = this.gmDownload({
-                        url,
-                        name: filename,
-                        headers: normalizeHeaders(headers),
-                        saveAs: false,
-                        timeout: DOWNLOAD_TIMEOUT_MS,
-                        onload: () => settle(resolve, {
-                            requestedUrl: url,
-                            url,
-                            method: "gm-download",
-                        }),
-                        onerror: (error) => settle(
-                            reject,
-                            signal?.aborted
-                            ? createDownloadCancelledError()
-                            : error?.error
-                            ? new Error(error.error)
-                            : error,
-                        ),
-                        ontimeout: () => settle(reject, new Error("Download timeout")),
-                    });
-                    if (signal?.aborted) onAbort();
-                } catch (err) {
-                    settle(
-                        reject,
-                        signal?.aborted ? createDownloadCancelledError() : err,
-                    );
-                }
-            });
-        }
-
         async downloadUrl(urls, filename, headers = {}, signal = null) {
             let lastError = null;
             this.lastResult = null;
@@ -5976,23 +5934,6 @@
 
             for (let candidateIndex = 0; candidateIndex < allUrls.length; candidateIndex += 1) {
                 const url = allUrls[candidateIndex];
-                throwIfDownloadAborted(signal);
-                try {
-                    const result = await this.downloadWithGm(url, filename, headers, signal);
-                    const fact = {
-                        ...result,
-                        candidateIndex,
-                        fallbackUsed: candidateIndex > 0,
-                    };
-                    this.lastResult = { ...fact, filename };
-                    return fact;
-                } catch (err) {
-                    if (signal?.aborted || isDownloadCancelledError(err)) {
-                        throw createDownloadCancelledError();
-                    }
-                    lastError = err;
-                }
-
                 throwIfDownloadAborted(signal);
                 try {
                     const result = await this.fetchBlob(url, headers, signal);
@@ -6026,7 +5967,41 @@
             this.window.document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
-            setTimeout(() => this.window.URL.revokeObjectURL(objectUrl), 1000);
+
+            this.pendingBlobUrls ||= [];
+            let revoked = false;
+            const entry = {
+                revoke: null,
+                timer: null,
+                onFocus: null,
+            };
+            const revoke = () => {
+                if (revoked) return;
+                revoked = true;
+                const index = this.pendingBlobUrls.indexOf(entry);
+                if (index >= 0) this.pendingBlobUrls.splice(index, 1);
+                this.window.clearTimeout?.(entry.timer);
+                this.window.removeEventListener?.("focus", entry.onFocus);
+                this.window.URL.revokeObjectURL(objectUrl);
+            };
+            entry.revoke = revoke;
+            entry.onFocus = () => {
+                this.window.clearTimeout?.(entry.timer);
+                entry.timer = this.window.setTimeout?.(revoke, 5000);
+            };
+            this.pendingBlobUrls.push(entry);
+            entry.timer = this.window.setTimeout?.(() => {
+                if (this.window.document?.hasFocus?.() === false) {
+                    this.window.addEventListener?.("focus", entry.onFocus, { once: true });
+                    entry.timer = this.window.setTimeout?.(revoke, 5 * 60 * 1000);
+                    return;
+                }
+                revoke();
+            }, 30000);
+
+            while (this.pendingBlobUrls.length > 5) {
+                this.pendingBlobUrls.shift()?.revoke();
+            }
         }
     }
 
@@ -6177,7 +6152,7 @@
     const CINEMA_MORE_BUTTON_SELECTOR =
           'button[data-testid="tux-web-button"][aria-haspopup="dialog"]';
     const CINEMA_CLOSE_BUTTON_SELECTOR =
-          'button[data-testid="tux-web-button"][aria-label="Close"]';
+          'button[data-e2e="cinema-mode-exit"], button[data-testid="tux-web-button"][aria-label="Close"]';
 
     function isAnchoringActionBarHost(element = null) {
         return element?.getAttribute?.("data-e2e") === "anchoring-engagement-vertical";
@@ -6565,7 +6540,7 @@ button.TUXButton.TUXButton--medium.${SCRIPT_PREFIX}-icon-button {
 .${SCRIPT_PREFIX}-icon-button .TUXButton-content,
 .${SCRIPT_PREFIX}-icon-button .TUXButton-iconContainer { display: flex; align-items: center; justify-content: center; }
 .${SCRIPT_PREFIX}-icon-button svg { display: block; width: 1em; height: 1em; pointer-events: none; }
-.${SCRIPT_PREFIX}-icon-button:hover { color: var(--tux-v2-color-ui-text-1); background: var(--tux-v2-color-ui-shape-neutral-3); }
+button.TUXButton.TUXButton--medium.${SCRIPT_PREFIX}-icon-button:hover { color: var(--tux-v2-color-ui-text-1); background: var(--tux-v2-color-ui-shape-neutral-3); }
 button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button { color: var(--tux-v2-color-ui-shape-text-1-on-primary); background: var(--tux-v2-color-ui-shape-primary); }
 button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-save-button:hover { color: var(--tux-v2-color-ui-shape-text-1-on-primary); background: var(--tux-v2-color-ui-shape-primary-2); }
 .${SCRIPT_PREFIX}-icon-button:focus-visible { outline: 2px solid var(--tux-v2-color-ui-text-3); outline-offset: 2px; }
@@ -6881,6 +6856,7 @@ body.${SCRIPT_PREFIX}-profile-dragging { user-select: none !important; }
   transform: rotate(45deg);
   box-sizing: border-box;
 }
+[data-tthelper-playlist-ready] { position: relative; }
 .${SCRIPT_PREFIX}-profile-playlist-download {
   position: absolute;
   top: 8px;
@@ -6895,11 +6871,11 @@ body.${SCRIPT_PREFIX}-profile-dragging { user-select: none !important; }
   border: 0;
   border-radius: 999px;
   color: #fff;
-  background: var(--tux-v2-color-ui-image-overlay-black-a50);
+  background: var(--tux-v2-color-ui-image-overlay-black-a50, rgba(0,0,0,.55));
   backdrop-filter: blur(8px);
   cursor: pointer;
 }
-.${SCRIPT_PREFIX}-profile-playlist-download:hover { background: var(--tux-v2-color-ui-image-overlay-black-a80); }
+.${SCRIPT_PREFIX}-profile-playlist-download:hover { background: var(--tux-v2-color-ui-image-overlay-black-a80, rgba(0,0,0,.8)); }
 .${SCRIPT_PREFIX}-profile-playlist-download:focus-visible { outline: 2px solid var(--tux-v2-color-ui-image-overlay-white-a75); outline-offset: 2px; }
 .${SCRIPT_PREFIX}-profile-playlist-download:disabled { opacity: 0.55; cursor: wait; }
 .${SCRIPT_PREFIX}-profile-playlist-download svg { width: 18px; height: 18px; pointer-events: none; }
@@ -8045,7 +8021,6 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             if (strongImageClassPattern.test(className)) {
                 context.matched = true;
                 context.strong = true;
-                return context;
             }
             if (role === "dialog" || ariaModal === "true" || overlayClassPattern.test(className)) {
                 context.matched = true;
@@ -8150,7 +8125,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             }
         };
         for (const element of candidateElements) {
-            if (panel?.contains(element)) continue;
+            if (panel?.contains(element) || element.closest?.(`.${SCRIPT_PREFIX}-modal-backdrop`)) continue;
             const rect = toPlainRect(element.getBoundingClientRect?.());
             if (!rect || rect.width <= 0 || rect.height <= 0) continue;
             const area = rectArea(rect);
@@ -8162,7 +8137,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             considerOverlayImage({ element, area, imageUrl, rawImageUrl, rect });
 
             for (const image of Array.from(element.querySelectorAll?.("img") || [])) {
-                if (panel?.contains(image)) continue;
+                if (panel?.contains(image) || image.closest?.(`.${SCRIPT_PREFIX}-modal-backdrop`)) continue;
                 const imageRect = toPlainRect(image.getBoundingClientRect?.());
                 if (!imageRect || imageRect.width <= 0 || imageRect.height <= 0) continue;
                 const imageArea = rectArea(imageRect);
@@ -8318,7 +8293,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             .map((element) => this.getElementRect(element))
             .filter(Boolean);
 
-            return direct.length ? direct : this.getMetricFallbackCandidates();
+            if (direct.some((rect) => this.isVisibleActionBarRect(rect))) return direct;
+            // Keep nearby offscreen hosts for syncFeedLaunchers while locating the visible fallback.
+            const directHosts = new Set(direct.map((rect) => rect.element));
+            return direct.concat(this.getMetricFallbackCandidates().filter((rect) => !directHosts.has(rect.element)));
         }
 
         getNativeActionChildren(host) {
@@ -8347,7 +8325,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             this.dragSelection = null;
             this.suppressedClickBox = null;
             this.checkboxItems = new WeakMap();
-            this.playlistButtons = new WeakMap();
+            this.loadingCollection = false;
             this.menuLifecycle = new MenuLifecycle(app.window, {
                 onClosed: () => {
                     this.buttonWrapper?.classList?.remove?.(`${SCRIPT_PREFIX}-profile-bulk-open`);
@@ -8392,7 +8370,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             if (!profileKey) return;
             const state = this.selectionState;
             if (state.profileKey && state.profileKey !== profileKey) {
+                this.cancelDragSelection(false);
                 state.selectedItems.clear();
+                this.refreshCheckboxStates();
+                this.updateMenuLabels();
             }
             state.profileKey = profileKey;
         }
@@ -8671,7 +8652,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         }
 
         ensureSelectionScanner() {
-            const mutationRoot = this.findMutationRoot();
+            // Playlists are siblings of the post grid, and the drama tab replaces the grid.
+            const mutationRoot = this.document.querySelector('[data-e2e="user-page"]') || this.findMutationRoot();
             if (this.mutationRoot !== mutationRoot) {
                 this.mutationObserver?.disconnect?.();
                 this.mutationObserver = null;
@@ -8688,7 +8670,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 typeof this.window.MutationObserver === "function" &&
                 mutationRoot
             ) {
-                const observerRoot = mutationRoot.matches?.('main,[role="main"],[class*="DivShareLayoutMain"]')
+                const observerRoot = mutationRoot.matches?.('main,[role="main"],[class*="DivShareLayoutMain"],[data-e2e="user-page"]')
                 ? mutationRoot
                 : mutationRoot.parentElement || mutationRoot;
                 this.mutationRoot = mutationRoot;
@@ -8698,7 +8680,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                                      Array.from(record.addedNodes || []).some(
                             (node) => !node?.closest?.(`.${SCRIPT_PREFIX}-panel`),
                         ) || Array.from(record.removedNodes || []).some(
-                            (node) => node?.matches?.(`.${SCRIPT_PREFIX}-profile-select-box`),
+                            (node) => node?.matches?.(`.${SCRIPT_PREFIX}-profile-select-box, .${SCRIPT_PREFIX}-profile-playlist-download`),
                         ),
                                     )
                     ) {
@@ -8732,10 +8714,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         clearSelection() {
             this.cancelDragSelection(false);
             this.selectedItems.clear();
-            this.document.querySelectorAll(`.${SCRIPT_PREFIX}-profile-select-box`).forEach((box) => {
-                box.classList.remove("selected");
-                box.setAttribute("aria-checked", "false");
-            });
+            this.refreshCheckboxStates();
             this.updateMenuLabels();
             this.scheduleScan();
         }
@@ -8769,7 +8748,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             const run = () => {
                 this.scanFrame = null;
                 this.scanVisibleCards();
-                this.scanPlaylistCards();
+                this.scanCollectionCards();
             };
             if (typeof this.window.requestAnimationFrame === "function") {
                 this.scanFrame = this.window.requestAnimationFrame(run);
@@ -8841,21 +8820,22 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             this.updateMenuLabels();
         }
 
-        scanPlaylistCards() {
+        scanCollectionCards() {
             if (!this.selectionMode || !this.isProfilePage()) return;
-            const scanRoot = this.findMutationRoot() || this.document;
-            const anchors = Array.from(scanRoot.querySelectorAll?.('a[href*="/playlist/"]') || []);
-            for (const anchor of anchors) {
-                const playlist = getPlaylistDescriptorFromUrl(
-                    anchor?.href || anchor?.getAttribute?.("href") || "",
-                );
-                if (!playlist) continue;
-                let button = anchor.querySelector?.(`.${SCRIPT_PREFIX}-profile-playlist-download`);
-                if (anchor.dataset.tthelperPlaylistReady === playlist.mixId && button) continue;
-
-                const currentPosition = getComputedStyleSafe(this.window, anchor)?.position || "";
-                if (!currentPosition || currentPosition === "static") anchor.style.position = "relative";
+            const scanRoot = this.document.querySelector('[data-e2e="user-page"]') || this.document;
+            const selector = 'a[href*="/playlist/"], [data-e2e="creator-drama-card"][data-drama-id]';
+            for (const card of scanRoot.querySelectorAll(selector)) {
+                const collection = getProfileCollection(card);
+                let button = card.querySelector(`.${SCRIPT_PREFIX}-profile-playlist-download`);
+                if (!collection) {
+                    button?.remove();
+                    delete card.dataset.tthelperPlaylistReady;
+                    continue;
+                }
                 if (!button) {
+                    if (getComputedStyleSafe(this.window, card)?.position === "static") {
+                        card.dataset.tthelperPlaylistReady = "true";
+                    }
                     button = createElement(
                         this.document,
                         "button",
@@ -8870,22 +8850,31 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
           </svg>
         `;
                     button.addEventListener("pointerdown", (event) => event.stopPropagation());
-                    button.addEventListener("click", (event) => {
+                    button.addEventListener("click", async (event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        const current = this.playlistButtons.get(button);
-                        if (!current || button.disabled) return;
+                        // TikTok may reuse the card for another collection between scans.
+                        const current = getProfileCollection(card);
+                        if (!current || this.loadingCollection || !this.isProfilePage()) return;
+                        if (this.app.isDownloading) {
+                            this.app.notifications.nudgeDownloadStatus();
+                            return;
+                        }
+                        this.loadingCollection = true;
                         button.disabled = true;
-                        void this.app.openPlaylistBulk(current).finally(() => {
-                            if (button.isConnected) button.disabled = false;
-                        });
+                        try {
+                            if (current.dramaId) await this.app.openShortDramaBulk(current);
+                            else await this.app.openPlaylistBulk(current);
+                        } finally {
+                            this.loadingCollection = false;
+                            button.disabled = false;
+                        }
                     });
-                    anchor.appendChild(button);
+                    card.appendChild(button);
                 }
-                button.setAttribute("aria-label", `${this.app.t("playlist_download")}: ${playlist.title}`);
-                button.title = this.app.t("playlist_download");
-                this.playlistButtons.set(button, playlist);
-                anchor.dataset.tthelperPlaylistReady = playlist.mixId;
+                const label = this.app.t(collection.dramaId ? "short_drama_download" : "playlist_download");
+                button.setAttribute("aria-label", `${label}: ${collection.title}`);
+                button.title = label;
             }
         }
 
@@ -9025,6 +9014,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             };
             drag.onMove = (moveEvent) => {
                 if (moveEvent.pointerId !== drag.pointerId) return;
+                if (moveEvent.pointerType === "mouse" && (moveEvent.buttons & 1) === 0) {
+                    this.cancelDragSelection();
+                    return;
+                }
                 drag.currentX = moveEvent.clientX;
                 drag.currentY = moveEvent.clientY;
                 drag.moved = drag.moved || Math.hypot(
@@ -9155,10 +9148,6 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 if (box.dataset.tthelperItemId && box.dataset.tthelperItemId !== item.id) box.remove();
             }
 
-            const setBoxState = (box) => {
-                this.updateCheckboxState(box, item.id, size);
-            };
-
             const currentPosition = getComputedStyleSafe(this.window, card)?.position || "";
             if (!currentPosition || currentPosition === "static") card.style.position = "relative";
 
@@ -9173,9 +9162,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 box.dataset.tthelperItemId = item.id;
 
                 const toggleSelected = () => {
-                    const nextChecked = !this.selectedItems.has(item.id);
-                    this.setItemSelected(item, nextChecked);
-                    setBoxState(box);
+                    const latestItem = this.checkboxItems.get(box);
+                    if (!latestItem) return;
+                    this.setItemSelected(latestItem, !this.selectedItems.has(latestItem.id));
+                    this.updateCheckboxState(box, latestItem.id);
                     this.updateMenuLabels();
                 };
 
@@ -9198,7 +9188,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
 
             this.checkboxItems.set(box, item);
             card.dataset.tthelperSelectReady = `${item.id}|${size}`;
-            setBoxState(box);
+            this.updateCheckboxState(box, item.id, size);
         }
 
         getItemTypeLabel(item) {
@@ -9598,6 +9588,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 this.downloadStatusHideCancel();
                 this.downloadStatusHideCancel = null;
             }
+            this.window.clearTimeout?.(this.downloadStatusRepeatHintTimer);
+            this.downloadStatusSavedDetail = undefined;
 
             const card = this.getDownloadStatusElement();
             card.className = `${SCRIPT_PREFIX}-notification-card ${SCRIPT_PREFIX}-download-status ${type}`;
@@ -9664,17 +9656,19 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             card.classList.add("attention");
 
             const detailEl = this.downloadStatusDetailEl;
-            const previousDetail = detailEl?.textContent || "";
             if (detailEl && message) {
+                this.downloadStatusSavedDetail ??= detailEl.textContent;
                 detailEl.textContent = message;
             }
 
-            this.window.setTimeout?.(() => card.classList.remove("attention"), 1050);
+            this.window.clearTimeout?.(this.downloadStatusAttentionTimer);
+            this.downloadStatusAttentionTimer = this.window.setTimeout?.(() => card.classList.remove("attention"), 1050);
             this.window.clearTimeout?.(this.downloadStatusRepeatHintTimer);
             this.downloadStatusRepeatHintTimer = this.window.setTimeout?.(() => {
-                if (detailEl?.isConnected && detailEl.textContent === message) {
-                    detailEl.textContent = previousDetail;
+                if (detailEl?.isConnected && detailEl.textContent === message && this.downloadStatusSavedDetail !== undefined) {
+                    detailEl.textContent = this.downloadStatusSavedDetail;
                 }
+                this.downloadStatusSavedDetail = undefined;
             }, 1600);
         }
 
@@ -9769,7 +9763,13 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         constructor(win) {
             this.window = win;
             this.document = win.document;
-            this.configStore = new ConfigStore(win.localStorage);
+            let storage;
+            try {
+                storage = win.localStorage;
+            } catch (_err) {
+                // Some privacy settings block even reading the localStorage property.
+            }
+            this.configStore = new ConfigStore(storage);
             this.extractor = new TikTokMediaExtractor(this.document, win);
             this.currentItemResolver = new CurrentItemResolver(
                 this.document,
@@ -9780,7 +9780,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             this.actionBarLocator = new ActionBarLocator(this);
             this.profileBulkSelectionState = { profileKey: "", selectedItems: new Map() };
             this.profilePageBulkAdapter = new ProfilePageBulkAdapter(this);
-            this.downloader = new Downloader(win, gmXmlHttpRequest, gmDownload);
+            this.downloader = new Downloader(win, gmXmlHttpRequest);
             this.panel = null;
             this.menu = null;
             this.launcher = null;
@@ -10142,10 +10142,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             : ["webp", "png", "jpg", "jpeg", "gif", "avif"].includes(sourceExtension)
             ? sourceExtension
             : "webp";
-            return normalizeFilename(`${base}_sticker.${extension}`, {
-                maxLength: Number(config.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-                preserveExtension: true,
-            });
+            return normalizeFilenameWithSuffix(base, "_sticker", extension, config.filename_max_length);
         }
 
         async downloadCommentSticker() {
@@ -10194,6 +10191,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 if (!target) return;
                 if (this.getCurrentPageType() !== "recommend") return;
                 if (this.panel?.contains(target) || this.imageDownloadButton?.contains(target)) return;
+                if (target.closest?.(`.${SCRIPT_PREFIX}-modal-backdrop`)) return;
                 if (typeof target.closest === "function" && target.closest(COMMENT_STICKER_SELECTOR)) return;
                 const isImage =
                       target.tagName === "IMG" ||
@@ -10341,15 +10339,16 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         async loadShortDramaEpisodes(drama) {
             const byId = new Map();
             let cursor = "0";
-            let total = drama.total;
+            // Profile cards provide a drama ID but the episode count is localized.
+            let total = Number(drama.total) || 0;
             let hasMore = true;
-            for (let page = 0; page < 100 && hasMore && byId.size < total; page += 1) {
+            for (let page = 0; page < 100 && hasMore && (!total || byId.size < total); page += 1) {
                 const data = await this.fetchShortDramaEpisodePage(
                     drama.dramaId,
                     cursor,
-                    Math.min(24, Math.max(1, total - byId.size)),
+                    total ? Math.min(24, total - byId.size) : 24,
                 );
-                const list = ensureArray(data?.itemList);
+                const list = ensureArray(data?.itemList || data?.item_list);
                 const cursorNumber = Number(cursor) || 0;
                 list.forEach((item, index) => {
                     const id = String(getVideoItemId(item) || "");
@@ -10359,7 +10358,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                         episodeNumber: cursorNumber + index + 1,
                     });
                 });
-                total = Number(data?.totalEpisodeCount) || total;
+                total = Number(data?.totalEpisodeCount ?? data?.total_episode_count) || total;
                 const nextCursor = String(data?.cursor ?? cursorNumber + list.length);
                 const hasMoreValue = data?.hasMore ?? data?.has_more;
                 hasMore = hasMoreValue === true || hasMoreValue === 1 || hasMoreValue === "1";
@@ -10368,14 +10367,14 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 }
                 cursor = nextCursor;
             }
-            if (byId.size < total) throw new Error(`${byId.size}/${total}`);
+            if (!byId.size || byId.size < total || (!total && hasMore)) throw new Error(`${byId.size}/${total || "?"}`);
 
-            const width = String(total).length;
+            const width = String(total || byId.size).length;
             return Array.from(byId.values())
             .sort((left, right) => left.episodeNumber - right.episodeNumber)
             .map(({ item, episodeNumber }) => {
                 const id = String(getVideoItemId(item));
-                const uniqueId = String(item?.author?.uniqueId || item?.authorInfo?.uniqueId || "");
+                const uniqueId = getItemUsername(item) || item.authorInfo?.uniqueId || "";
                 const pageUrl = uniqueId
                 ? `${this.window.location.origin}/@${encodeURIComponent(uniqueId)}/video/${id}`
                 : `${this.window.location.origin}/video/${id}`;
@@ -10390,7 +10389,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     desc: `${this.t("bulk_type_episode")} ${episodeNumber}`,
                     shortDramaEpisode: true,
                     episodeNumber,
-                    downloadFilenameBase: `${drama.title} - EP${episodeText}`,
+                    downloadFilenameBase: drama.title,
+                    downloadFilenameSuffix: ` - EP${episodeText}`,
                 };
             });
         }
@@ -10414,7 +10414,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     coverFormat: 2,
                     from_page: "user",
                 }));
-                const list = ensureArray(data?.itemList);
+                const list = ensureArray(data?.itemList || data?.item_list);
                 list.forEach((item) => {
                     const id = String(getVideoItemId(item) || "");
                     if (id && !byId.has(id)) byId.set(id, item);
@@ -10436,7 +10436,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 title,
                 items: Array.from(byId.values()).map((item, index) => {
                     const id = String(getVideoItemId(item));
-                    const uniqueId = String(item?.author?.uniqueId || item?.authorInfo?.uniqueId || "");
+                    const uniqueId = getItemUsername(item) || item.authorInfo?.uniqueId || "";
                     const media = normalizeMediaItem(item, "", config);
                     const type = media?.isImagePost ? "photo" : "video";
                     const pageUrl = uniqueId
@@ -10471,10 +10471,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             }
         }
 
-        async openShortDramaBulk() {
-            const drama = this.currentShortDrama?.href === this.window.location.href
+        async openShortDramaBulk(cardDrama = null) {
+            const drama = cardDrama || (this.currentShortDrama?.href === this.window.location.href
             ? this.currentShortDrama
-            : getShortDramaDescriptor(await this.waitForCurrentMedia());
+            : getShortDramaDescriptor(await this.waitForCurrentMedia()));
             if (!drama) throw new Error(this.t("short_drama_load_failed"));
             this.notifications.setDownloadStatus({
                 type: "busy",
@@ -10486,8 +10486,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 this.notifications.hideDownloadStatus(0, true);
                 this.profilePageBulkAdapter.openConfirmModal(items, {
                     title: this.t("short_drama_confirm_title")
-                    .replace("${title}", drama.title)
-                    .replace("${count}", String(items.length)),
+                    .replace("${count}", String(items.length))
+                    .replace("${title}", () => drama.title),
                 });
             } catch (err) {
                 this.notifications.hideDownloadStatus(0, true);
@@ -10509,8 +10509,8 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 this.notifications.hideDownloadStatus(0, true);
                 this.profilePageBulkAdapter.openConfirmModal(result.items, {
                     title: this.t("playlist_confirm_title")
-                    .replace("${title}", result.title)
-                    .replace("${count}", String(result.items.length)),
+                    .replace("${count}", String(result.items.length))
+                    .replace("${title}", () => result.title),
                 });
             } catch (err) {
                 this.notifications.hideDownloadStatus(0, true);
@@ -10972,7 +10972,9 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             this.panel.classList.remove("pending", "floating");
             this.panel.classList.add("embedded");
             const reference = this.actionBarLocator.getActionBarInsertionReference(host);
-            if (this.panel.parentElement !== host || this.panel.nextSibling !== reference) {
+            if (this.panel.parentElement === host) {
+                if (this.panel.nextSibling !== reference) host.insertBefore(this.panel, reference);
+            } else {
                 this.restoreFeedLauncher();
                 const replacement = this.feedLaunchers.get(host);
                 if (replacement?.parentElement === host) host.replaceChild(this.panel, replacement);
@@ -11122,7 +11124,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 return { surface: pageType, mode: "inactive", signature: "" };
             }
 
-            const host = this.menuLifecycle.isOpen && this.menuActionAnchor?.isConnected
+            const host = this.menuLifecycle.isOpen &&
+                this.currentPlacementMode === "recommend" &&
+                this.menuActionAnchor?.isConnected &&
+                (this.menuActionAnchor === this.currentActionBarHost || isRecognizedActionBarHost(this.menuActionAnchor))
                 ? this.menuActionAnchor
                 : this.actionBarLocator.findActionBarHost();
             if (host) {
@@ -11793,10 +11798,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                 String(url).match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i)?.[1],
                 "jpg",
             );
-            return normalizeFilename(`${base}_comment_image.${extension}`, {
-                maxLength: Number(config.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-                preserveExtension: true,
-            });
+            return normalizeFilenameWithSuffix(base, "_comment_image", extension, config.filename_max_length);
         }
 
         async downloadOverlayImage() {
@@ -11811,10 +11813,9 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             const config = this.configStore.get();
             const previewMedia = media?.id ? media : this.getFilenamePreviewMedia();
             const base = buildFilename(previewMedia, config) || `tiktok_frame_${Date.now()}`;
-            return normalizeFilename(`${base}_frame.${normalizeFileExtension(extension, "png")}`, {
-                maxLength: Number(config.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-                preserveExtension: true,
-            });
+            return normalizeFilenameWithSuffix(
+                base, "_frame", normalizeFileExtension(extension, "png"), config.filename_max_length,
+            );
         }
 
         getLiveFrameAuthorName(video = null) {
@@ -11842,13 +11843,10 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             const config = this.configStore.get();
             const authorName = String(frame.liveAuthorName || "").trim();
             const timestamp = formatDate(frame.capturedAt, "YYYYMMDDHHmmss").slice(2);
-            const base = authorName
-            ? `${authorName}_live_${timestamp}_frame`
-                : `live_${timestamp}_frame`;
-            return normalizeFilename(`${base}.${normalizeFileExtension(extension, "png")}`, {
-                maxLength: Number(config.filename_max_length || DEFAULT_CONFIG.filename_max_length),
-                preserveExtension: true,
-            });
+            const suffix = authorName ? `_live_${timestamp}_frame` : `_${timestamp}_frame`;
+            return normalizeFilenameWithSuffix(
+                authorName || "live", suffix, normalizeFileExtension(extension, "png"), config.filename_max_length,
+            );
         }
 
         captureCurrentFrame(media = {}, anchorElement = null, options = {}) {
@@ -12084,12 +12082,11 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
         }
 
         buildDetailModalHelpers() {
-            const copyText = (value) => {
+            const copyText = async (value) => {
                 const text = String(value || "");
                 if (!text) return;
                 try {
-                    const result = this.window.navigator.clipboard?.writeText(text);
-                    if (result?.catch) result.catch(() => {});
+                    await this.window.navigator.clipboard.writeText(text);
                     this.notifications.toast(this.t("copied"));
                 } catch (_err) {
                     this.notifications.toast(text);
@@ -12460,12 +12457,22 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
 
         async resolveProfileBulkMedia(item = {}) {
             const rawUrl = item?.pageUrl || item?.href || "";
-            const identity = parseTikTokItemIdentityFromUrl(rawUrl);
+            let identity = parseTikTokItemIdentityFromUrl(rawUrl);
+            let evidence = "profile-card-link";
+            // Some collection responses omit the handle. Only trust the exact item
+            // when its ID and our generated authorless URL both match this row.
+            if (!identity && item.exactItem && /^\d{10,}$/.test(item.id) && getVideoItemId(item.exactItem) === item.id) {
+                const type = getItemTypeFromRawItem(item.exactItem);
+                if (rawUrl === `${this.window.location.origin}/${type}/${item.id}`) {
+                    identity = { id: item.id, type, permalink: rawUrl };
+                    evidence = "collection-exact-item";
+                }
+            }
             const trace = {
                 capturedAt: new Date().toISOString(),
                 itemId: item?.id || "",
                 rawUrl,
-                identity: identity ? { ...identity, evidence: "profile-card-link" } : null,
+                identity: identity ? { ...identity, evidence } : null,
             };
             if (!identity) {
                 this.lastProfileBulkResolve = {
@@ -12477,7 +12484,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             }
             const dataResult = this.itemDataProvider.resolve(
                 {
-                    identity: { ...identity, evidence: "profile-card-link" },
+                    identity: { ...identity, evidence },
                     fragments: item?.exactItem ? [item.exactItem] : [],
                 },
                 this.configStore.get(),
@@ -12509,7 +12516,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             media.extraction = {
                 source: dataResult.source,
                 exactId: true,
-                identityEvidence: "profile-card-link",
+                identityEvidence: evidence,
             };
             this.lastProfileBulkResolve = {
                 ...trace,
@@ -12781,13 +12788,12 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                         ? resumeImageIndexes
                         : [];
                         const mergingAlbumAssets = retryingAlbumAssets || resumingAlbumAssets;
-                        const filename = item.downloadFilenameBase
-                        ? normalizeFilename(
-                            `${item.downloadFilenameBase}.${normalizeFileExtension(media.video?.format, "mp4")}`,
-                            {
-                                maxLength: this.configStore.get().filename_max_length,
-                                preserveExtension: true,
-                            },
+                        const filename = item.downloadFilenameBase || item.downloadFilenameSuffix
+                        ? normalizeFilenameWithSuffix(
+                            item.downloadFilenameBase || "download",
+                            item.downloadFilenameSuffix || "",
+                            normalizeFileExtension(media.video?.format, "mp4"),
+                            this.configStore.get().filename_max_length,
                         )
                         : "";
                         const result = await this.downloadResolvedMedia(media, {
@@ -13227,7 +13233,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     formValues.video_source_columns = Array.from(
                         modal.querySelectorAll("[data-source-column]:checked"),
                     ).map((input) => input.dataset.sourceColumn);
-                    if (normalizeHotkey(formValues.shortcut_download) === "M") {
+                    if (SHORTCUT_CONFIG_KEYS.some((key) => normalizeHotkey(formValues[key]) === "M")) {
                         this.notifications.toast(this.t("shortcut_reserved_m"), { type: "error" });
                         return;
                     }
@@ -13254,7 +13260,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
                     this.renderImageDownloadButton();
                     this.mountPanel();
                     closeModal();
-                    this.notifications.toast(this.t("settings_saved"));
+                    this.notifications.toast(this.t(this.configStore.persisted ? "settings_saved" : "settings_session_only"));
                 }, "save"),
                 createTuxIconButton(this.document, this.t("close"), closeModal),
             );
@@ -13473,6 +13479,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
             const previousActiveElement = this.document.activeElement;
             let closed = false;
             const handleEscape = (event) => {
+                if (SHORTCUT_CONFIG_KEYS.includes(event.target?.dataset?.configKey)) return;
                 if (event.key === "Escape" || event.key === "Esc") closeModal();
             };
             const closeModal = () => {
@@ -13511,7 +13518,7 @@ button.TUXButton.${SCRIPT_PREFIX}-icon-button.${SCRIPT_PREFIX}-details-close {
 
         bindHotkey() {
             this.document.addEventListener("keydown", (event) => {
-                if (event.repeat) return;
+                if (event.repeat || this.document.querySelector(`.${SCRIPT_PREFIX}-modal-backdrop`)) return;
                 const target = event.target;
                 const tag = target?.tagName?.toLowerCase();
                 if (
